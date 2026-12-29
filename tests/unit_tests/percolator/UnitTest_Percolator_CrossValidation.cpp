@@ -69,6 +69,9 @@ public:
     std::size_t numSvmInputs(void) const { return svmInputs_.size(); }
     std::size_t numSvmRowLists(void) const { return svmRowLists_.size(); }
     bool gridFixed(void) const { return gridFixed_; }
+    std::vector<CandidateCposCfrac> const& candidatePairs(void) const {
+        return classWeightsPerFold_;
+    }
 };
 
 /*
@@ -1471,4 +1474,75 @@ TEST_F(CrossValidationTest, FoldsAtOnceGiveTheSameWeights)
     trainFoldsAtOnce({3, 1, false, 0, false, false, 3, 0});
     trainFoldsAtOnce({3, 1, false, 0, true, false, 3, 0});
     trainFoldsAtOnce({3, 1, false, 1, false, false, 1, 0});
+}
+
+// With RESET the training set holds the targets and the hidden half of the
+// decoys as positives and the other half of the decoys as negatives, so that
+// each decoy stands for three incorrect targets. The nested cross-validation
+// sets are drawn from it and have to count with the same factor; they counted
+// with a factor of 1 and chose Cpos and Cneg at about three times the FDR.
+TEST_F(CrossValidationTest, NestedSetsOfResetCountWithTheFactorOfTheirFold)
+{
+    const int numFeatures = 3, numPsms = 3000;
+    const double testFdr = 0.05;
+    const unsigned int nestedBins = 3u;
+    FeatureNames::resetNumFeatures();
+    FeatureNames::setNumFeatures(numFeatures);
+    PseudoRandom::setSeed(1u);
+    std::vector<std::vector<double> > features(
+        numPsms, std::vector<double>(numFeatures + 1, 1.0));
+    std::vector<PSMDescription> psms(numPsms);
+    Scores fullset(false);
+    for (int i = 0; i < numPsms; ++i) {
+        // a third each of correct targets, incorrect targets and decoys
+        const bool correct = i % 3 == 0;
+        for (int j = 0; j < numFeatures; ++j) {
+            double sum = 0.0;  // roughly normal
+            for (int k = 0; k < 12; ++k) sum += PseudoRandom::lcg_uniform_rand();
+            features[i][j] = sum - 6.0 + (correct && j < 2 ? 1.8 : 0.0);
+        }
+        psms[i].features = &features[i][0];
+        psms[i].scan = static_cast<unsigned int>(i + 1);
+        LabelType label = LabelType::TARGET;
+        if (i % 3 == 2) {
+            label = i % 2 == 0 ? LabelType::DECOY : LabelType::PSEUDO_TARGET;
+        }
+        fullset.addScoreHolder(ScoreHolder(0.0, label, &psms[i]));
+    }
+    fullset.recalculateSizes();
+
+    CrossValidationEx crossValidation(false, false, testFdr, testFdr, testFdr,
+                                      0.0, 0.0, 10, false, nestedBins, false,
+                                      1, 0.5, 1);
+    SanityCheck check;
+    NoNormalizer norm;
+    crossValidation.preIterationSetup(fullset, check, &norm);
+    Scores training(crossValidation.trainBins()[0]);
+    EXPECT_DOUBLE_EQ(0.75, training.getNullTargetWinProb());
+
+    const uint64_t state = PseudoRandom::getSeed();
+    crossValidation.doStepEx(&norm, testFdr);
+    // the nested sets of that step, drawn again
+    PseudoRandom::setSeed(static_cast<unsigned long>(state));
+    std::vector<Scores> nestedTrain, nestedTest;
+    training.createXvalSetsBySpectrum(nestedTrain, nestedTest, nestedBins);
+
+    int fewer = 0;
+    for (const CandidateCposCfrac& pair : crossValidation.candidatePairs()) {
+        Scores& bin = nestedTest[pair.nestedSet];
+        Scores::FeatureRows rows;
+        bin.getFeatureRows(rows);
+        Scores::CountBuffers buffers;
+        bin.setNullTargetWinProb(0.75);
+        const int expected =
+            bin.countTargetsBelowFdr(rows, pair.ww, testFdr, true, buffers);
+        EXPECT_EQ(expected, pair.tp)
+            << "cpos " << pair.cpos << " cfrac " << pair.cfrac << " set "
+            << pair.nestedSet;
+        bin.setNullTargetWinProb(0.5);
+        fewer += expected < bin.countTargetsBelowFdr(rows, pair.ww, testFdr,
+                                                     true, buffers);
+    }
+    EXPECT_GT(fewer, 0);  // the factor matters for this input
+    FeatureNames::resetNumFeatures();
 }

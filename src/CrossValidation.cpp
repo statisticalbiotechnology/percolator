@@ -459,6 +459,15 @@ int CrossValidation::doStep(const Normalizer* /* pNorm */, double selectionFdr) 
           if (nestedXvalBins_ > 1) {
             trainScores_[set].createXvalSetsBySpectrum(
                 nestedTrainScores, nestedTestScores, nestedXvalBins_);
+            // RESET has split the decoys before, so the nested sets hold the
+            // same kinds of labels as the training set, and their FDR
+            // estimates need its probability instead of the default of 1/2
+            for (std::size_t nestedFold = 0; nestedFold < nestedXvalBins_;
+                 ++nestedFold) {
+              const double winProb = trainScores_[set].getNullTargetWinProb();
+              nestedTrainScores[nestedFold].setNullTargetWinProb(winProb);
+              nestedTestScores[nestedFold].setNullTargetWinProb(winProb);
+            }
           }
           nestedTestScoresVec[set] = std::move(nestedTestScores);
           // Set SVM input data for L2-SVM-MFN

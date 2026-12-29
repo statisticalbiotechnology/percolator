@@ -341,6 +341,7 @@ class Scores {
   inline void setNullTargetWinProb(const double nullTargetWinProb) {
     nullTargetWinProb_ = nullTargetWinProb;
   }
+  inline double getNullTargetWinProb() const { return nullTargetWinProb_; }
 
   // removes all PSMs and releases their memory
   void reset() {
