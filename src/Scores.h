@@ -326,7 +326,8 @@ class Scores {
   void weedOutRedundant();
   void weedOutRedundant(std::map<std::string, unsigned int>& peptideSpecCounts,
                         double specCountQvalThreshold);
-  void weedOutRedundantTDC();
+  // tooGoodSeparationIsError: see postMergeStep
+  void weedOutRedundantTDC(bool tooGoodSeparationIsError = true);
 
 
   void print(LabelType label, std::ostream& os = std::cout);

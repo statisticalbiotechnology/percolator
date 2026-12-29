@@ -1583,6 +1583,22 @@ int Caller::run() {
       StageTimer stageTimer("RESET peptide selection");
       // targets and decoys compete with their true labels
       DecoySplit::reveal(allScores);
+      // RESET selects its peptides among the winners of target-decoy
+      // competition, one PSM per file, scan and experimental mass. A
+      // concatenated search that reports one PSM per spectrum has them
+      // already; of separate searches, or several candidates per spectrum,
+      // the best PSM by the initial direction is kept, as -Y does with the
+      // final scores.
+      const std::size_t numPsms = allScores.size();
+      allScores.setUsePi0(false);  // RESET does not use mix-max
+      allScores.weedOutRedundantTDC(false);
+      if (VERB > 0 && allScores.size() < numPsms) {
+        std::cerr << "Selected best-scoring PSM per file+scan+expMass"
+                  << " (target-decoy competition) in the initial direction: "
+                  << allScores.posSize() << " target PSMs and "
+                  << allScores.negSize() << " decoy PSMs of " << numPsms
+                  << " PSMs." << std::endl;
+      }
       Scores winnerPeptides(false);
       CompositionSorter::retainRepresentatives(allScores, winnerPeptides,
                                                selectionFdr_, decoysPerTarget,

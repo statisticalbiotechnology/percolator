@@ -23,10 +23,12 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <random>
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 #ifdef _OPENMP
 #include <omp.h>
@@ -416,6 +418,58 @@ TEST(CallerTest, ResetHidesTheHeldOutDecoysFromTheInitialDirection) {
                              err));
   EXPECT_EQ("Selected feature 2", firstSelected());
   EXPECT_EQ(heldOut, readPsmIds(decoys));  // the same split
+}
+
+// RESET keeps the best PSM of each spectrum by the initial direction before
+// it selects the peptides: of separate searches both the target and the
+// decoy PSM of a spectrum went on. -Y has nothing left to remove.
+TEST(CallerTest, ResetKeepsOnePsmPerSpectrum) {
+  TmpDir tmpDir;
+  fs::path dir = tmpDir.getPath();
+  const std::string pin = (dir / "separate.pin").string();
+  writeSeparateInput(pin, 1);
+  auto file = [&](const std::string& name) { return (dir / name).string(); };
+  std::string err;
+  ASSERT_EQ(1, runAndCapture({"--reset-algorithm", "-V", "f1", "-m",
+                              file("psms"), "-M", file("decoys"), "-r",
+                              file("peptides"), pin},
+                             err));
+  EXPECT_NE(std::string::npos, err.find("Selected best-scoring PSM per file"))
+      << err;
+
+  // the PSM with the highest f1 of each scan
+  std::map<std::string, std::pair<double, std::string> > best;
+  std::ifstream in(pin);
+  std::string line;
+  std::getline(in, line);
+  while (std::getline(in, line)) {
+    std::istringstream row(line);
+    std::string id, label, scan, mass;
+    double f1 = 0.0;
+    row >> id >> label >> scan >> mass >> f1;
+    auto inserted = best.emplace(scan, std::make_pair(f1, id));
+    if (!inserted.second && f1 > inserted.first->second.first) {
+      inserted.first->second = std::make_pair(f1, id);
+    }
+  }
+  ASSERT_EQ(1500u, best.size());
+  std::set<std::string> winners;
+  for (const auto& scan : best) winners.insert(scan.second.second);
+  std::size_t numResults = 0;
+  for (const char* name : {"psms", "decoys"}) {
+    for (const std::string& id : readPsmIds(file(name))) {
+      EXPECT_EQ(1u, winners.count(id)) << id;
+      ++numResults;
+    }
+  }
+  EXPECT_GT(numResults, 1000u);  // all winners but the training decoys
+
+  ASSERT_EQ(1, runAndCapture({"--reset-algorithm", "-Y", "-V", "f1", "-m",
+                              file("psmsY"), "-M", file("decoysY"), "-r",
+                              file("peptidesY"), pin},
+                             err));
+  EXPECT_EQ(readFile(file("psms")), readFile(file("psmsY")));
+  EXPECT_EQ(readFile(file("decoys")), readFile(file("decoysY")));
 }
 
 namespace {

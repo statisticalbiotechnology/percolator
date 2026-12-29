@@ -133,6 +133,8 @@ perc ex_nested_best_positive --nested-xval-bins 3 --train-best-positive "$EX"
 perc ex_subset -N 5000 "$EX"
 perc ex_reset --reset-algorithm "$EX"
 perc ex_reset_tdc --reset-algorithm -Y "$EX"
+# RESET keeps the best PSM of each spectrum itself
+same ex_reset_tdc ex_reset
 perc ex_composition --reset-algorithm --composition-match "$EX"
 perc ex_irls_pep --irls-pep "$EX"
 perc ex_pava_pep --pava-pep "$EX"

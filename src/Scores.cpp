@@ -1562,9 +1562,9 @@ void Scores::keepBestPsmPerPeptide(
 /**
  * Routine that sees to that only unique spectra are kept for TDC
  */
-void Scores::weedOutRedundantTDC() {
+void Scores::weedOutRedundantTDC(bool tooGoodSeparationIsError) {
   keepBestPsmPerSpectrum();
-  postMergeStep();
+  postMergeStep(tooGoodSeparationIsError);
 }
 
 void Scores::keepBestPsmPerSpectrum() {
