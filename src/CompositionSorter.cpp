@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -10,6 +11,7 @@
 #include "CompositionSorter.h"
 #include "Globals.h"
 #include "ParallelSort.h"
+#include "PseudoRandom.h"
 #include "Scores.h"
 
 // helper for sorting ScoreHolder references by scan and score, to help TDC
@@ -445,5 +447,43 @@ void CompositionSorter::retainRepresentatives(const Scores& psms,
       std::cerr << "Starting reset: psmsOnly" << std::endl;
     }
     psmsOnly(psms, winnerPeptides);
+  }
+}
+
+DecoySplit::DecoySplit(const Scores& psms, double decoyFractionTraining) {
+  std::vector<std::string_view> decoyPeptides;
+  for (const ScoreHolder& sh : psms) {
+    if (sh.isDecoy()) {
+      decoyPeptides.push_back(sh.getPSM()->getPeptideSequenceView());
+    }
+  }
+  parallelSort(decoyPeptides.begin(), decoyPeptides.end(),
+               std::less<std::string_view>());
+  decoyPeptides.erase(
+      std::unique(decoyPeptides.begin(), decoyPeptides.end()),
+      decoyPeptides.end());
+  // A plain loop in a fixed order, so that the random numbers go to the same
+  // peptides in every run; do not parallelise it.
+  for (std::string_view peptide : decoyPeptides) {
+    if (PseudoRandom::lcg_uniform_rand() > decoyFractionTraining) {
+      heldOut_.insert(peptide);
+    }
+  }
+}
+
+void DecoySplit::hide(Scores& psms) const {
+  for (ScoreHolder& sh : psms) {
+    if (sh.isDecoy() &&
+        heldOut_.count(sh.getPSM()->getPeptideSequenceView()) > 0) {
+      sh.label = LabelType::PSEUDO_TARGET;
+    }
+  }
+}
+
+void DecoySplit::reveal(Scores& psms) {
+  for (ScoreHolder& sh : psms) {
+    if (sh.label == LabelType::PSEUDO_TARGET) {
+      sh.label = LabelType::DECOY;
+    }
   }
 }

@@ -29,12 +29,14 @@
 #include <algorithm>
 #include <deque>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "CompositionSorter.h"
 #include "Globals.h"
+#include "PseudoRandom.h"
 #include "PsmStore.h"
 #include "Scores.h"
 
@@ -418,5 +420,74 @@ TEST_F(CompositionSorterTest, CompositionMatchKeepsTheWinnersAndTheirOrder)
         tdcSorter.inCompositionCompetition(tdcWinners, 1);
         expectSameWinners(referenceCompositionWinners(psms.scores(), 1, true),
                           tdcWinners, "TDC round " + std::to_string(round));
+    }
+}
+
+// The split of the decoys for RESET: all PSMs of a decoy peptide are on the
+// same side, about half of the peptides are held out, the PSMs of targets
+// keep their label, and revealing the split gives the labels back.
+TEST_F(CompositionSorterTest, DecoySplitIsDrawnPerPeptide)
+{
+    RandomPsms psms(7u, 20000, 4000, "ACDEFGHIKLMNPQRSTVWY", true);
+    Scores hidden(psms.scores());
+    PseudoRandom::setSeed(1u);
+    const DecoySplit split(hidden, 0.5);
+    split.hide(hidden);
+    std::map<std::string, std::set<LabelType> > labels;
+    auto original = psms.scores().begin();
+    for (const ScoreHolder& sh : hidden) {
+        ASSERT_EQ(original->pPSM, sh.pPSM);
+        if (original->isTarget()) {
+            EXPECT_EQ(LabelType::TARGET, sh.label);
+        } else {
+            labels[sh.getPSM()->getPeptideSequence()].insert(sh.label);
+        }
+        ++original;
+    }
+    int heldOut = 0;
+    for (const auto& peptide : labels) {
+        ASSERT_EQ(1u, peptide.second.size()) << peptide.first;
+        const LabelType label = *peptide.second.begin();
+        EXPECT_TRUE(label == LabelType::DECOY ||
+                    label == LabelType::PSEUDO_TARGET);
+        heldOut += label == LabelType::PSEUDO_TARGET;
+    }
+    const double numPeptides = static_cast<double>(labels.size());
+    EXPECT_GT(numPeptides, 3000.0);
+    EXPECT_NEAR(0.5, heldOut / numPeptides, 0.04);
+
+    DecoySplit::reveal(hidden);
+    original = psms.scores().begin();
+    for (const ScoreHolder& sh : hidden) {
+        EXPECT_EQ(original->label, sh.label);
+        ++original;
+    }
+
+    // the fraction is that of the training decoys
+    Scores noneHeldOut(psms.scores());
+    DecoySplit(noneHeldOut, 1.0).hide(noneHeldOut);
+    for (const ScoreHolder& sh : noneHeldOut) {
+        EXPECT_NE(LabelType::PSEUDO_TARGET, sh.label);
+    }
+}
+
+// The split does not depend on the order of the PSMs.
+TEST_F(CompositionSorterTest, DecoySplitDoesNotDependOnTheOrderOfThePsms)
+{
+    RandomPsms psms(9u, 5000, 1500, "ACDEFGHIKLMNPQRSTVWY", false);
+    Scores forward(psms.scores());
+    Scores backward(false);
+    for (auto it = psms.scores().end(); it != psms.scores().begin();) {
+        backward.addScoreHolder(*--it);
+    }
+    PseudoRandom::setSeed(3u);
+    DecoySplit(forward, 0.5).hide(forward);
+    PseudoRandom::setSeed(3u);
+    DecoySplit(backward, 0.5).hide(backward);
+    auto it = backward.end();
+    for (const ScoreHolder& sh : forward) {
+        --it;
+        ASSERT_EQ(sh.pPSM, it->pPSM);
+        EXPECT_EQ(sh.label, it->label);
     }
 }

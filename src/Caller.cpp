@@ -1548,12 +1548,27 @@ int Caller::run() {
       std::cerr << "Running the Percolator-RESET algorithm." << std::endl;
     }
 
+    // the probability of assigning a decoy to the training set
+    decoyFractionTraining = 0.5;
+    const unsigned int decoysPerTarget = 1u;
+    std::unique_ptr<const DecoySplit> decoySplit;
+
     // find initial scoring direction for selecting best PSM per peptide
     if (VERB > 1) {
       std::cerr << "Selecting best separating single variable." << std::endl;
     }
     {
       StageTimer stageTimer("RESET initial direction");
+      // The direction is chosen with the labels of the training: the decoys
+      // that later estimate the FDR count as targets. It is still chosen
+      // with the labels of the training decoys, which take part in the
+      // competition with the targets of --composition-match; a direction
+      // given with -V or --init-weights does not depend on any label.
+      decoySplit =
+          std::make_unique<const DecoySplit>(allScores, decoyFractionTraining);
+      decoySplit->hide(allScores);
+      allScores.setNullTargetWinProb(Scores::trainNullTargetWinProb(
+          decoyFractionTraining, decoysPerTarget));
       SanityCheck sc(check_);
       std::vector<std::vector<double>> ww(
           1, std::vector<double>(DataSet::getNumFeatures() + 1, 0.0));
@@ -1566,25 +1581,14 @@ int Caller::run() {
 
     {
       StageTimer stageTimer("RESET peptide selection");
+      // targets and decoys compete with their true labels
+      DecoySplit::reveal(allScores);
       Scores winnerPeptides(false);
-      unsigned int decoysPerTarget = 1;
       CompositionSorter::retainRepresentatives(allScores, winnerPeptides,
                                                selectionFdr_, decoysPerTarget,
                                                useCompositionMatch_);
       allScores = std::move(winnerPeptides);
-    }
-
-    decoyFractionTraining = 0.5;
-    // From Algorithm S3 of the percolator-RESET supplementary material
-    // decoyFractionTraining - the probability of assigning a decoy to the
-    // training set
-    // A plain loop in a fixed order, so that the random numbers go to
-    // the same PSMs in every run; do not parallelise it.
-    for (ScoreHolder& sh : allScores) {
-      if (sh.isDecoy() &&
-          PseudoRandom::lcg_uniform_rand() > decoyFractionTraining) {
-        sh.label = LabelType::PSEUDO_TARGET;
-      }
+      decoySplit->hide(allScores);
     }
 
     // RESET trains on a single fold: the pseudo targets take care of the

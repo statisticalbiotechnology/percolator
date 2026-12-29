@@ -24,6 +24,7 @@
 #include <iostream>
 #include <iterator>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -334,6 +335,87 @@ TEST(CallerTest, ResetIsNotStoppedByTheMixMaxCheck) {
                               concatenated, half},
                              err));
   EXPECT_EQ(readFile(peptides), readFile(concatenated));
+}
+
+namespace {
+
+// the first column of a result file, without the header
+std::set<std::string> readPsmIds(const std::string& fileName) {
+  std::ifstream in(fileName);
+  std::set<std::string> ids;
+  std::string line;
+  std::getline(in, line);
+  while (std::getline(in, line)) ids.insert(line.substr(0, line.find('\t')));
+  return ids;
+}
+
+// A concatenated search of 3,000 spectra with a peptide each, every other a
+// decoy. Feature f1 separates 300 targets from the other PSMs, f2 separates
+// 290 other targets together with the first 150 decoys of f2Decoys.
+void writeTwoFeatureInput(const std::string& fileName,
+                          const std::set<std::string>& f2Decoys) {
+  std::mt19937 rng(29);
+  std::normal_distribution<double> noise(0.0, 1.0);
+  std::ofstream out(fileName);
+  out << "SpecId\tLabel\tScanNr\tExpMass\tf1\tf2\tPeptide\tProteins\n";
+  const char* residues = "ACDEFGHIKLMNPQRSTVWY";
+  int decoysLeft = 150;
+  for (int scan = 0; scan < 3000; ++scan) {
+    const bool isTarget = scan % 2 == 0;
+    const std::string id =
+        (isTarget ? "target_" : "decoy_") + std::to_string(scan);
+    const bool inF1 = isTarget && scan < 600;
+    bool inF2 = isTarget && scan >= 600 && scan < 1180;
+    if (f2Decoys.count(id) > 0 && decoysLeft > 0) {
+      inF2 = true;
+      --decoysLeft;
+    }
+    std::string peptide = "K.";
+    for (int k = scan + 10000; k > 0; k /= 20) peptide += residues[k % 20];
+    out << id << '\t' << (isTarget ? 1 : -1) << '\t' << scan + 1 << '\t'
+        << 1000.0 + scan * 0.5 << '\t' << noise(rng) + (inF1 ? 10.0 : 0.0)
+        << '\t' << noise(rng) + (inF2 ? 10.0 : 0.0) << '\t' << peptide
+        << "K.A\tprot_" << scan << '\n';
+  }
+}
+
+}  // namespace
+
+// The decoys that RESET holds out to estimate the FDR count as targets in
+// all choices made before, also in that of the initial direction, which was
+// made with their true labels. The held-out decoys are those in the results;
+// a second input with the same peptides, and hence the same split, places
+// some of them ahead with a feature. With the labels of the training this
+// feature gives the most targets, with the true labels hardly any.
+TEST(CallerTest, ResetHidesTheHeldOutDecoysFromTheInitialDirection) {
+  TmpDir tmpDir;
+  fs::path dir = tmpDir.getPath();
+  const std::string pin = (dir / "input.pin").string();
+  const std::string psms = (dir / "psms.txt").string();
+  const std::string decoys = (dir / "decoys.txt").string();
+  const std::string peptides = (dir / "peptides.txt").string();
+  std::string err;
+  auto firstSelected = [&err]() {
+    const std::size_t begin = err.find("Selected feature ");
+    return begin == std::string::npos
+               ? std::string()
+               : err.substr(begin, err.find(" as", begin) - begin);
+  };
+
+  writeTwoFeatureInput(pin, std::set<std::string>());
+  ASSERT_EQ(1, runAndCapture({"-v", "2", "--reset-algorithm", "-m", psms, "-M",
+                              decoys, "-r", peptides, pin},
+                             err));
+  EXPECT_EQ("Selected feature 1", firstSelected());
+  const std::set<std::string> heldOut = readPsmIds(decoys);
+  EXPECT_NEAR(750.0, static_cast<double>(heldOut.size()), 100.0);
+
+  writeTwoFeatureInput(pin, heldOut);
+  ASSERT_EQ(1, runAndCapture({"-v", "2", "--reset-algorithm", "-m", psms, "-M",
+                              decoys, "-r", peptides, pin},
+                             err));
+  EXPECT_EQ("Selected feature 2", firstSelected());
+  EXPECT_EQ(heldOut, readPsmIds(decoys));  // the same split
 }
 
 namespace {

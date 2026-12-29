@@ -656,26 +656,32 @@ void Scores::createXvalSetsBySpectrum(std::vector<Scores>& train,
     previousSpectrum = curScan;
   }
 
-  // without RESET: decoysPerTarget = 1 and decoyFractionTraining = 1, then
-  // factor = 1 and trainNullTargetWinProb = 1/2 (and decoyFactor = 1)
-  //
-  // with RESET 1 decoy: decoysPerTarget = 1 and decoyFractionTraining = 0.5,
-  // then factor = 1.5 and trainNullTargetWinProb = 3/4 (and decoyFactor = 3)
-  //
-  // with RESET 2 decoys: decoysPerTarget = 2 and decoyFractionTraining = 0.5,
-  // then factor = 2 and trainNullTargetWinProb = 2/3 (and decoyFactor = 2)
-  double factor =
-      (decoysPerTarget + 1) - decoyFractionTraining * decoysPerTarget;
-  double trainNullTargetWinProb = factor / (1.0 + decoysPerTarget);
+  const double nullTargetWinProb =
+      trainNullTargetWinProb(decoyFractionTraining, decoysPerTarget);
 
   // calculate ratios of target over decoy for train and test set
   for (unsigned int i = 0; i < xval_fold; ++i) {
     train[i].recalculateSizes();
     test[i].recalculateSizes();
 
-    train[i].setNullTargetWinProb(trainNullTargetWinProb);
-    test[i].setNullTargetWinProb(trainNullTargetWinProb);
+    train[i].setNullTargetWinProb(nullTargetWinProb);
+    test[i].setNullTargetWinProb(nullTargetWinProb);
   }
+}
+
+double Scores::trainNullTargetWinProb(double decoyFractionTraining,
+                                      unsigned int decoysPerTarget) {
+  // without RESET: decoysPerTarget = 1 and decoyFractionTraining = 1, then
+  // factor = 1 and the probability is 1/2 (and decoyFactor = 1)
+  //
+  // with RESET 1 decoy: decoysPerTarget = 1 and decoyFractionTraining = 0.5,
+  // then factor = 1.5 and the probability is 3/4 (and decoyFactor = 3)
+  //
+  // with RESET 2 decoys: decoysPerTarget = 2 and decoyFractionTraining = 0.5,
+  // then factor = 2 and the probability is 2/3 (and decoyFactor = 2)
+  const double factor =
+      (decoysPerTarget + 1) - decoyFractionTraining * decoysPerTarget;
+  return factor / (1.0 + decoysPerTarget);
 }
 
 void Scores::recalculateSizes() {

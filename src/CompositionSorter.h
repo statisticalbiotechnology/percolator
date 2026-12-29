@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class ScoreHolder;
@@ -48,6 +49,36 @@ class CompositionSorter {
     ScoreHolder* psm;
   };
   std::vector<CompositionPsm> compositionPsms_;
+};
+
+/*
+ * The split of the decoys of the RESET algorithm (Algorithm S3 of the
+ * percolator-RESET supplementary material): each decoy peptide is used for
+ * the training with probability decoyFractionTraining, and otherwise held
+ * out to estimate the FDR.
+ *
+ * Whatever is chosen from the data before the FDR is estimated may see the
+ * held-out decoys only as targets. The split is therefore drawn before the
+ * initial direction is chosen, for all PSMs of a decoy peptide at once. The
+ * peptide selection, in which targets compete with decoys, needs the true
+ * labels, so the held-out decoys are hidden for the choice of the direction,
+ * revealed for the peptide selection and hidden again for the training.
+ */
+class DecoySplit {
+ public:
+  // Draws one random number per decoy peptide, in the order of the peptide
+  // strings, so that the split does not depend on the order of the PSMs.
+  // The peptides are viewed: the PSMs have to outlive the split.
+  DecoySplit(const Scores& psms, double decoyFractionTraining);
+
+  // Labels the decoys that are held out as pseudo targets. psms keeps the
+  // numbers of targets and decoys, and their ratio, of the true labels.
+  void hide(Scores& psms) const;
+  // labels the pseudo targets as decoys again
+  static void reveal(Scores& psms);
+
+ private:
+  std::unordered_set<std::string_view> heldOut_;
 };
 
 #endif /*COMPOSITIONSORTER_H_*/

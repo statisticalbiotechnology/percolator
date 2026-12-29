@@ -278,6 +278,12 @@ class Scores {
                                 unsigned int xval_fold,
                                 double decoyFractionTraining = 1.0,
                                 unsigned int decoysPerTarget = 1u);
+  // The probability that an incorrect PSM of a training set counts as a
+  // target, when a decoy goes to the training with probability
+  // decoyFractionTraining and counts as a (pseudo) target otherwise. 1/2
+  // without RESET, where all decoys are used for training.
+  static double trainNullTargetWinProb(double decoyFractionTraining,
+                                       unsigned int decoysPerTarget);
   // number of distinct spectra (spectrum file and scan number)
   std::size_t getNumSpectra() const;
 
