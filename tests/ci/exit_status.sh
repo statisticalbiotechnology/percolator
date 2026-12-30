@@ -157,6 +157,15 @@ fi
 # -N 0 trains on all PSMs, so RESET accepts it
 expect reset_subset_0 0 "Running the Percolator-RESET algorithm" \
   "$PERC" -S 1 --reset-algorithm -N 0 -r reset_subset_0.txt good.pin
+# stdin cannot be read twice: -N is then ignored with a warning
+expect stdin_subset 0 "training on all data instead" \
+  "$PERC" -S 1 -N 300 --stdinput-tab -m stdin_subset_psms.txt < good.pin
+expect stdin_all 0 "" \
+  "$PERC" -S 1 --stdinput-tab -m stdin_all_psms.txt < good.pin
+if ! cmp -s stdin_subset_psms.txt stdin_all_psms.txt; then
+  failures=$((failures + 1))
+  echo "FAIL stdin_subset (differs from the run without -N)"
+fi
 
 # output
 fails output_is_input "which is the input file" "$PERC" -m same.pin same.pin

@@ -1293,10 +1293,6 @@ void Caller::checkIsWritable(const std::string& filePath) {
 std::istream& Caller::getDataInStream(std::ifstream& fileStream) {
   if (!readStdIn_) {
     fileStream.open(inputFN_.c_str(), ios::in);
-  } else if (maxPSMs_ > 0u) {
-    maxPSMs_ = 0u;
-    std::cerr << "Warning: cannot use subset-max-train (-N flag) when reading "
-              << "from stdin, training on all data instead." << std::endl;
   }
   return readStdIn_ ? std::cin : fileStream;
 }
@@ -1527,6 +1523,13 @@ int Caller::run() {
 
   int success = 0;
   std::ifstream fileStream;
+  // The second pass of -N reads the input again, which stdin does not allow.
+  // This is settled before setHandler takes the size of the subset.
+  if (readStdIn_ && maxPSMs_ > 0u) {
+    maxPSMs_ = 0u;
+    std::cerr << "Warning: cannot use subset-max-train (-N flag) when reading "
+              << "from stdin, training on all data instead." << std::endl;
+  }
   SetHandler setHandler(maxPSMs_);
   setHandler.setDecoyPrefix(protEstimatorDecoyPrefix_);
   if (severalFiles) {
