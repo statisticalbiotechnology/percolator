@@ -106,6 +106,8 @@ fails direction_check_unknown "direction-check has to be" \
   "$PERC" --direction-check nope good.pin
 fails pooled_with_test "cannot be combined" \
   "$PERC" --direction-check pooled --merge-normalization test good.pin
+fails reset_with_subset "cannot be combined" \
+  "$PERC" --reset-algorithm -N 300 good.pin
 fails search_input_unknown "search-input option has to be" \
   "$PERC" -I nope good.pin
 fails default_direction_unknown "not found" "$PERC" -V nosuchfeature good.pin
@@ -152,6 +154,9 @@ if grep -q "mix-max method takes" reset_unequal.stderr.txt; then
   failures=$((failures + 1))
   echo "FAIL reset_unequal (the mix-max warning was printed)"
 fi
+# -N 0 trains on all PSMs, so RESET accepts it
+expect reset_subset_0 0 "Running the Percolator-RESET algorithm" \
+  "$PERC" -S 1 --reset-algorithm -N 0 -r reset_subset_0.txt good.pin
 
 # output
 fails output_is_input "which is the input file" "$PERC" -m same.pin same.pin

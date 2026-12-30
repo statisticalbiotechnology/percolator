@@ -200,7 +200,8 @@ bool Caller::parseOptions(int argc, char** argv) {
       "Only train an SVM on a subset of <x> PSMs, and use the resulting score "
       "vector to evaluate the other PSMs. Recommended when analyzing huge "
       "numbers (>1 million) of PSMs. When set to 0, all PSMs are used for "
-      "training as normal. Default = 0.",
+      "training as normal. Cannot be combined with --reset-algorithm. "
+      "Default = 0.",
       "number");
   cmd.defineOption("x", "quick-validation",
                    "Quicker execution by reduced internal cross-validation.",
@@ -481,7 +482,8 @@ bool Caller::parseOptions(int argc, char** argv) {
       "line as well, these will override the ones in the parameter file.",
       "filename");
   cmd.defineOption(Option::EXPERIMENTAL_FEATURE, "reset-algorithm",
-                   "Run an implementation of the Percolator-RESET Algorithm.",
+                   "Run an implementation of the Percolator-RESET Algorithm. "
+                   "Cannot be combined with --subset-max-train.",
                    "", TRUE_IF_SET);
   cmd.defineOption(
       Option::EXPERIMENTAL_FEATURE, "merge-normalization",
@@ -808,6 +810,17 @@ bool Caller::parseOptions(int argc, char** argv) {
   }
   if (cmd.isOptionSet("subset-max-train")) {
     maxPSMs_ = cmd.getUInt("subset-max-train", 0, 100000000);
+  }
+  // The second pass of -N reads and scores all PSMs of the input again, also
+  // the decoys that RESET trained on and the PSMs its peptide selection left
+  // out. The FDR estimate of RESET holds for the held-out decoys only.
+  if (useResetAlgorithm_ && maxPSMs_ > 0u) {
+    std::cerr << "Error: --reset-algorithm cannot be combined with "
+              << "--subset-max-train (-N), which scores all PSMs of the input "
+              << "after the training. The decoys that RESET trained on would "
+              << "then take part in its FDR estimate. Leave out one of the "
+              << "two options." << std::endl;
+    return 0;
   }
   if (cmd.isOptionSet("seed")) {
     PseudoRandom::setSeed(
